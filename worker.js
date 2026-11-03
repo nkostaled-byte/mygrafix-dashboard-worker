@@ -42,7 +42,14 @@ import { handleHealth, handleDebugSupabase } from "./handlers/debug.js";
 import { handleAiChat } from "./handlers/ai.js";
 import { handleAiConfirm } from "./handlers/ai-confirm.js";
 import { handleGenerateProductImage, handleSaveProductImage } from "./handlers/product-image-ai.js";
+import {
+  handleImageStudioUsage,
+  handleImageStudioHistory,
+  handleImageStudioGenerate,
+  handleImageStudioImage,
+} from "./handlers/image-studio.js";
 import { handleUploadSocialImage } from "./handlers/social-image-upload.js";
+import { handlePublicMayaChat } from "./handlers/public-maya.js";
 import {
   handleListNotifications,
   handleMarkNotificationRead,
@@ -207,6 +214,11 @@ export default {
         return await handleLeadsRoute(request, env, url);
       }
 
+      // ---- Public Maya Concierge ----
+      if (request.method === "POST" && url.pathname === "/api/public/maya/chat") {
+        return await handlePublicMayaChat(request, env);
+      }
+
       // ---- AI Chat ----
       if (request.method === "POST" && url.pathname === "/api/ai/chat") {
         return await handleAiChat(request, env);
@@ -228,6 +240,24 @@ export default {
       // ---- Maya Social Image Upload ----
       if (request.method === "POST" && url.pathname === "/api/ai/upload-social-image") {
         return await handleUploadSocialImage(request, env);
+      }
+
+      // ---- Image Studio ----
+      if (request.method === "GET" && url.pathname === "/api/image-studio/usage") {
+        return await handleImageStudioUsage(request, env);
+      }
+      if (request.method === "GET" && url.pathname === "/api/image-studio/history") {
+        return await handleImageStudioHistory(request, env, url);
+      }
+      if (request.method === "POST" && url.pathname === "/api/image-studio/generate") {
+        return await handleImageStudioGenerate(request, env);
+      }
+      const imageStudioFileMatch = url.pathname.match(
+        /^\/api\/image-studio\/images\/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/(file|download)$/i
+      );
+      if (request.method === "GET" && imageStudioFileMatch) {
+        const [, imageId, action] = imageStudioFileMatch;
+        return await handleImageStudioImage(request, env, url, imageId, action === "download");
       }
 
       // ---- Form submissions (catch-all POST) ----

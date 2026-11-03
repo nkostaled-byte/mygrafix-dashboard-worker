@@ -31,6 +31,10 @@ export const CLIENT_RATE_LIMIT = { max: 60, windowSeconds: 60 };
 export const AI_PRODUCT_IMAGE_RATE_LIMIT = { max: 10, windowSeconds: 60 };
 export const DEFAULT_AI_PRODUCT_IMAGE_LIMIT = 20;
 
+// Image Studio: abuse guard only. The hard 10/day cap is enforced atomically
+// in Postgres (see image_studio_migration.sql), not in KV.
+export const IMAGE_STUDIO_RATE_LIMIT = { max: 6, windowSeconds: 60 };
+
 // ==================================================
 // UPLOADS
 // ==================================================
