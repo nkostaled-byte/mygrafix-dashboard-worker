@@ -25,6 +25,7 @@ import { handleClaimAccount, handleRelinkAccount, handleClaimStatus, handleGetCl
 import { handleSearch } from "./handlers/search.js";
 import { handleUpload } from "./handlers/upload.js";
 import { handleCreateOrder } from "./handlers/orders.js";
+import { handleOrderNotification } from "./handlers/order-notifications.js";
 import { handleCreateBooking } from "./handlers/bookings.js";
 import {
   handlePaystackCheckout,
@@ -133,6 +134,11 @@ export default {
       // ---- Orders ----
       if (request.method === "POST" && url.pathname === "/api/orders") {
         return await handleCreateOrder(request, env);
+      }
+
+      // ---- Paid-order emails from external stores (Nonise Florist) ----
+      if (request.method === "POST" && url.pathname === "/api/order-notifications") {
+        return await handleOrderNotification(request, env);
       }
 
       // ---- Bookings ----

@@ -36,6 +36,7 @@
   //   wrangler secret put SUPABASE_JWT_SECRET
   //   wrangler secret put R2_PUBLIC_URL
   //   wrangler secret put RESEND_API_KEY
+  //   wrangler secret put ORDER_NOTIFY_SECRET   (paid-order email endpoint)
   //   wrangler secret put IMAGE_STUDIO_SIGNING_KEY   (optional; falls back to server secrets)
 }
 
