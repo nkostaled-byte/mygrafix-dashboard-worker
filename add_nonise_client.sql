@@ -25,8 +25,6 @@ insert into public.clients (
   logo_url,
   primary_color,
   secondary_color,
-  hero_title,
-  hero_subtitle,
   phone,
   address,
   opening_hours,
@@ -39,14 +37,12 @@ insert into public.clients (
   'nonise-florist',
   null,
   'Nonise Florist',
-  'info@noniseflorist.com',
-  'info@noniseflorist.com',
+  'noniseflorist@gmail.com',
+  'noniseflorist@gmail.com',
   true,
   'https://noniseflorist.com/assets/nonise/logo.webp',
   '#2F1B2E',
   '#FDFBF7',
-  'Let Beauty Bloom',
-  'Pietermaritzburg florist',
   '+27 (0) 82 321 8905',
   'Shop 1, 47-49 Peter Kerchhoff Street, Pietermaritzburg, 3201, South Africa',
   'Mon-Fri 8:00-16:30; Sat 8:00-13:00',
@@ -75,6 +71,3 @@ on conflict (client_id) do update set
   updated_at = now();
 
 notify pgrst, 'reload schema';
-
--- Change owner_email above if Nonise should be notified at a
--- different inbox (for example noniseflorist@gmail.com).

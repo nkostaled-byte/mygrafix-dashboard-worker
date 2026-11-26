@@ -16,7 +16,7 @@ PayFast ITN -> nonise-florist-api Worker -> POST /api/order-notifications
 
 Run `add_nonise_client.sql` in the Supabase SQL editor. It creates the
 `nonise-florist` client with Nonise branding, logo, contact details and
-`owner_email = info@noniseflorist.com`.
+`owner_email = noniseflorist@gmail.com`.
 
 ## 2. Set the shared secret
 
@@ -72,7 +72,7 @@ The response reports `customerEmailed` and `ownerEmailed`.
   skip them so test orders never reach real customers.
 - The sender is currently `hello@mygrafixmedia.online` (the verified Resend
   domain) with **Nonise Florist** as the display name, and replies go to
-  `info@noniseflorist.com`. To send from `@noniseflorist.com`, verify the
+  `noniseflorist@gmail.com`. To send from `@noniseflorist.com`, verify the
   domain in Resend and change `buildFromAddress()` in `lib/email.js`.
 - Email sends are logged in `email_log` with `related_type = 'order'` and a
   NULL `related_id` because these orders do not live in the `orders` table.
