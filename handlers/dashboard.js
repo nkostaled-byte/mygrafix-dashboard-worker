@@ -17,6 +17,28 @@ import { loadClient } from "../services/clientService.js";
 import { getEffectivePlan, getPlanTier, planAccessDenied } from "../lib/planAccess.js";
 
 // ==================================================
+// SITE PUBLISH FLAG
+// ==================================================
+
+// Resources whose edits change the public website. Marking the account dirty is
+// a no-op until a client_sites row exists (i.e. the client has a hosted site).
+const WEBSITE_RESOURCES = new Set(["products", "services", "gallery", "reviews"]);
+
+async function markSiteDirty(env, clientId) {
+  if (!clientId) return;
+  try {
+    await supabaseFetch(env, `client_sites?client_id=eq.${encodeURIComponent(clientId)}`, {
+      method: "PATCH",
+      prefer: "return=minimal",
+      body: JSON.stringify({ has_unpublished_changes: true }),
+    });
+  } catch (err) {
+    // Never fail the save because the publish flag could not be set.
+    console.error("[dashboard] Could not mark site as unpublished:", err.message);
+  }
+}
+
+// ==================================================
 // AUTHENTICATION HELPER
 // ==================================================
 
@@ -163,7 +185,7 @@ async function handleDashboardList(request, env, resource) {
  * Used to sanitize incoming payloads — unsupported fields are safely ignored.
  */
 const KNOWN_COLUMNS = {
-  products: ["client_id", "name", "sku", "category_id", "price", "cost_price", "stock_qty", "low_stock_warning", "image_url", "barcode", "variants", "is_hidden", "display_on_website"],
+  products: ["client_id", "name", "sku", "category_id", "price", "cost_price", "stock_qty", "low_stock_warning", "image_url", "barcode", "variants", "is_hidden", "display_on_website", "slug", "description", "whats_included"],
   services: ["client_id", "name", "category", "duration_minutes", "price", "description", "image_url", "active", "display_on_website"],
   customers: ["client_id", "name", "email", "phone", "notes", "tags"],
   bookings: ["client_id", "customer_id", "service_id", "staff_id", "start_time", "end_time", "status", "notes", "amount"],
@@ -358,6 +380,8 @@ async function handleDashboardCreate(request, env, resource) {
     body: JSON.stringify(sanitized),
   });
 
+  if (WEBSITE_RESOURCES.has(resource)) await markSiteDirty(env, clientId);
+
   // Supabase POST with return=representation returns [record] — extract single object
   const record = Array.isArray(result) ? result[0] : result;
   const mapped = mapResourceFields(record || {}, resource, "toCamel");
@@ -391,6 +415,8 @@ async function handleDashboardUpdate(request, env, resource, id) {
     body: JSON.stringify(sanitized),
   });
 
+  if (WEBSITE_RESOURCES.has(resource)) await markSiteDirty(env, clientId);
+
   return jsonResponse({ success: true });
 }
 
@@ -413,6 +439,8 @@ async function handleDashboardDelete(request, env, resource, id) {
     method: "DELETE",
     prefer: "return=minimal",
   });
+
+  if (WEBSITE_RESOURCES.has(resource)) await markSiteDirty(env, clientId);
 
   // Clean up associated R2 image for products
   if (resource === "products" && existing[0].image_url && env.R2_PUBLIC_URL) {

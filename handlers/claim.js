@@ -274,9 +274,27 @@ export async function handleGetClientSettings(request, env) {
     return jsonResponse({ success: false, error: "Client not found." }, 404);
   }
 
+  // Publish state lives in client_sites. Guarded because the table only exists
+  // after add_site_publish.sql is applied — settings must not break without it.
+  let site = null;
+  try {
+    const siteRows = await supabaseFetch(
+      env,
+      `client_sites?client_id=eq.${encodeURIComponent(clientId)}&select=deploy_hook_url,last_published_at,has_unpublished_changes`,
+      { requestId: generateRequestId() }
+    );
+    site = (siteRows && siteRows[0]) || null;
+  } catch (err) {
+    console.error("[client-settings] client_sites unavailable:", err.message);
+  }
+
   return jsonResponse({
     success: true,
     data: {
+      hasWebsite: Boolean(raw.website_url),
+      siteConfigured: Boolean(site && site.deploy_hook_url),
+      siteLastPublishedAt: (site && site.last_published_at) || null,
+      siteHasUnpublishedChanges: Boolean(site && site.has_unpublished_changes),
       businessName: raw.business_name ?? "",
       phone: raw.phone ?? "",
       address: raw.address ?? "",

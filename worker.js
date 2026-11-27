@@ -24,6 +24,7 @@ import { handleDashboardRoute } from "./handlers/dashboard.js";
 import { handleClaimAccount, handleRelinkAccount, handleClaimStatus, handleGetClientSettings, handleUpdateClientSettings } from "./handlers/claim.js";
 import { handleSearch } from "./handlers/search.js";
 import { handleUpload } from "./handlers/upload.js";
+import { handlePublishSite, handleGetPublishStatus } from "./handlers/publish.js";
 import { handleCreateOrder } from "./handlers/orders.js";
 import { handleOrderNotification } from "./handlers/order-notifications.js";
 import { handleCreateBooking } from "./handlers/bookings.js";
@@ -129,6 +130,13 @@ export default {
       // ---- Upload ----
       if (["POST", "DELETE"].includes(request.method) && url.pathname === "/api/upload") {
         return await handleUpload(request, env, url);
+      }
+
+      // ---- Site publish ----
+      if (url.pathname === "/api/publish") {
+        if (request.method === "POST") return await handlePublishSite(request, env);
+        if (request.method === "GET") return await handleGetPublishStatus(request, env);
+        return jsonResponse({ success: false, error: "Method not allowed." }, 405);
       }
 
       // ---- Orders ----
