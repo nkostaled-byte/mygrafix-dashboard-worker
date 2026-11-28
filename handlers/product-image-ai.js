@@ -8,7 +8,6 @@ const MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 const MAX_PROMPT_LENGTH = 1200;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const APPROVAL_TTL = 15 * 60;
-const REFERENCE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const PURPOSES = ["product", "service", "gallery"];
 
 function error(message, status = 400) {
@@ -34,15 +33,6 @@ function bufferFromBase64(value) {
   } catch {
     return null;
   }
-}
-
-function parseImageData(value) {
-  if (typeof value !== "string") return null;
-  const match = value.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
-  if (!match || !REFERENCE_TYPES.includes(match[1])) return null;
-  const bytes = bufferFromBase64(match[2]);
-  if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) return null;
-  return { bytes, contentType: match[1] };
 }
 
 async function digest(buffer) {
@@ -73,7 +63,6 @@ function enhancedPrompt(body, purpose) {
   const details = [body.productName, body.prompt, body.style && `Photography style: ${body.style}`, body.background && `Background: ${body.background}`]
     .filter((value) => typeof value === "string" && value.trim())
     .join(". ");
-  const referenceInstruction = body.referenceImageData ? " Use the supplied reference image as the visual starting point, preserving the subject's important characteristics while applying the requested changes." : "";
   const subject = body.assetType === "service"
     ? "a professional service scene"
     : purpose === "gallery"
@@ -82,7 +71,7 @@ function enhancedPrompt(body, purpose) {
   const framing = body.assetType === "service"
     ? " Create polished commercial service or lifestyle photography that communicates the experience clearly, with natural human proportions and an authentic setting."
     : " Show the subject clearly and centered with realistic proportions.";
-  return `${subject} of ${details}.${framing}${referenceInstruction} Use refined lighting, clean composition, and high detail. No unnecessary text, watermark, random branding, readable labels, or fake logos unless explicitly requested by the description.`;
+  return `${subject} of ${details}.${framing} Use refined lighting, clean composition, and high detail. No unnecessary text, watermark, random branding, readable labels, or fake logos unless explicitly requested by the description.`;
 }
 
 /**
@@ -176,8 +165,6 @@ export async function handleGenerateProductImage(request, env) {
   if (body.style && (typeof body.style !== "string" || body.style.length > 200)) return error("Photography style is invalid.");
   if (body.background && (typeof body.background !== "string" || body.background.length > 200)) return error("Background preference is invalid.");
   if (body.assetType && !["product", "service"].includes(body.assetType)) return error("Asset type is invalid.");
-  const referenceImage = body.referenceImageData ? parseImageData(body.referenceImageData) : null;
-  if (body.referenceImageData && !referenceImage) return error("Reference image is invalid or too large.");
   const allowedRatios = ["1:1", "4:5", "16:9"];
   if (body.aspectRatio && !allowedRatios.includes(body.aspectRatio)) return error("Invalid aspect ratio.");
 
@@ -187,9 +174,6 @@ export async function handleGenerateProductImage(request, env) {
     form.append("prompt", enhancedPrompt(body, purpose));
     form.append("width", String(width));
     form.append("height", String(height));
-    if (referenceImage) {
-      form.append("input_image_0", new Blob([referenceImage.bytes], { type: referenceImage.contentType }), "reference-image");
-    }
     const formResponse = new Response(form);
     const result = await env.AI.run(MODEL, {
       multipart: { body: formResponse.body, contentType: formResponse.headers.get("content-type") },

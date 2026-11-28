@@ -337,18 +337,26 @@ $$;
 -- ============================================================
 -- Only the service role executes these RPCs (the Worker). Browser clients
 -- never call them directly.
+--
+-- Important: Supabase grants EXECUTE to anon/authenticated by default. A
+-- REVOKE FROM PUBLIC alone does not remove those explicit grants, so both
+-- roles must be revoked explicitly or anonymous clients could reserve quota
+-- for any auth_user_id.
 
-REVOKE ALL ON FUNCTION public.reap_stale_image_generations(UUID, INTERVAL) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.get_image_generation_usage(UUID, INTEGER) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.reserve_image_generation(UUID, TEXT, TEXT, TEXT, TEXT, UUID, INTEGER) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.complete_image_generation(UUID, UUID, TEXT, TEXT, INTEGER, TEXT) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.fail_image_generation(UUID, UUID, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.reap_stale_image_generations(UUID, INTERVAL) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.get_image_generation_usage(UUID, INTEGER) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.reserve_image_generation(UUID, TEXT, TEXT, TEXT, TEXT, UUID, INTEGER) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.complete_image_generation(UUID, UUID, TEXT, TEXT, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fail_image_generation(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.reap_stale_image_generations(UUID, INTERVAL) TO service_role;
 GRANT EXECUTE ON FUNCTION public.get_image_generation_usage(UUID, INTEGER) TO service_role;
 GRANT EXECUTE ON FUNCTION public.reserve_image_generation(UUID, TEXT, TEXT, TEXT, TEXT, UUID, INTEGER) TO service_role;
 GRANT EXECUTE ON FUNCTION public.complete_image_generation(UUID, UUID, TEXT, TEXT, INTEGER, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.fail_image_generation(UUID, UUID, TEXT) TO service_role;
+
+REVOKE ALL ON TABLE public.image_generation_usage FROM anon, authenticated;
+REVOKE ALL ON TABLE public.image_generations FROM anon, authenticated;
 
 GRANT SELECT, INSERT, UPDATE ON public.image_generation_usage TO service_role;
 GRANT SELECT, INSERT, UPDATE ON public.image_generations TO service_role;
