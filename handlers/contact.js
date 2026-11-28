@@ -52,7 +52,7 @@ export async function handleContact(request, env) {
     );
   }
 
-  const to = env.CONTACT_EMAIL || "designmygrafix@gmail.com";
+  const to = env.CONTACT_EMAIL || "hello@mygrafixmedia.com";
   const from = "My Business OS <mail@mygrafixmedia.com>";
   const html = `
     <h2 style="margin-top:0;">New website enquiry</h2>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { handleContact } from "./handlers/contact.js";
 
-const CONTACT_EMAIL = "designmygrafix@gmail.com";
+const CONTACT_EMAIL = "hello@mygrafixmedia.com";
 const calls = [];
 
 const realFetch = globalThis.fetch;
