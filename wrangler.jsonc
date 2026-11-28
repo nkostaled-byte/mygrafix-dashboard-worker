@@ -3,6 +3,10 @@
   "main": "worker.js",
   "compatibility_date": "2026-07-18",
 
+  "vars": {
+    "CONTACT_EMAIL": "designmygrafix@gmail.com"
+  },
+
   "ai": {
     "binding": "AI"
   },

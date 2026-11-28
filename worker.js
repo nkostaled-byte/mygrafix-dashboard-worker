@@ -21,6 +21,7 @@ import { generateRequestId } from "./lib/utils.js";
 import { handleSubmission } from "./handlers/forms.js";
 import { handlePublicSite, handlePublicAvailability } from "./handlers/public.js";
 import { handlePublicOrder } from "./handlers/order-tracking.js";
+import { handleContact } from "./handlers/contact.js";
 import { handleDashboardRoute } from "./handlers/dashboard.js";
 import { handleClaimAccount, handleRelinkAccount, handleClaimStatus, handleGetClientSettings, handleUpdateClientSettings } from "./handlers/claim.js";
 import { handleSearch } from "./handlers/search.js";
@@ -92,6 +93,10 @@ export default {
 
       if (request.method === "GET" && url.pathname === "/api/public/order") {
         return await handlePublicOrder(request, env);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/contact") {
+        return await handleContact(request, env);
       }
 
       if (request.method === "GET" && url.pathname === "/api/public/availability") {
