@@ -14,7 +14,9 @@ import { supabaseFetch, supabaseAdminCreateUser } from "../lib/supabase.js";
 import { ALLOWED_DASHBOARD_RESOURCES, RESOURCE_MIN_PLAN, FEATURE_MIN_PLAN } from "../config/constants.js";
 import { findOrCreateCustomer } from "../services/customerService.js";
 import { loadClient } from "../services/clientService.js";
-import { getEffectivePlan, getPlanTier, planAccessDenied } from "../lib/planAccess.js";
+import { logEmail } from "../services/submissionService.js";
+import { getEffectivePlan, getPlanTier, planAccessDenied, SEAT_LIMITS } from "../lib/planAccess.js";
+import { buildFromAddress, buildOrderStatusEmail, sendEmail } from "../lib/email.js";
 
 // ==================================================
 // SITE PUBLISH FLAG
@@ -60,6 +62,85 @@ async function authenticateDashboardRequest(request, env) {
  */
 function assertPlan(auth, minPlan) {
   return auth.planTier >= getPlanTier(minPlan) ? null : planAccessDenied(minPlan);
+}
+
+// Inventory fields are Business+ even though products themselves start at Starter.
+function hasInventoryFields(payload) {
+  return ["stockQty", "stock_qty", "lowStockWarning", "low_stock_warning", "costPrice", "cost_price"].some(
+    (key) => payload[key] !== undefined
+  );
+}
+
+// These statuses are the fulfilment lifecycle, gated to Professional.
+const SHIPPING_STATUSES = new Set(["processing", "ready", "out_for_delivery", "delivered"]);
+const STATUS_LABELS = {
+  pending: "Pending",
+  new: "New",
+  paid: "Payment received",
+  processing: "Processing",
+  ready: "Ready",
+  out_for_delivery: "Out for delivery",
+  delivered: "Delivered",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  refunded: "Refunded",
+};
+
+async function emailOrderStatus(env, clientId, orderId, status, requestId) {
+  try {
+    const [order] = await supabaseFetch(
+      env,
+      `orders?id=eq.${encodeURIComponent(orderId)}&client_id=eq.${encodeURIComponent(
+        clientId
+      )}&select=id,order_number,total,customer_id`,
+      { requestId }
+    );
+    if (!order || !order.customer_id) return;
+
+    const [customer] = await supabaseFetch(
+      env,
+      `customers?id=eq.${encodeURIComponent(order.customer_id)}&client_id=eq.${encodeURIComponent(
+        clientId
+      )}&select=name,email`,
+      { requestId }
+    );
+    if (!customer || !customer.email) return;
+
+    const client = await loadClient(env, clientId, { requestId });
+    if (!client) return;
+
+    const subject = `Order ${order.order_number} - ${STATUS_LABELS[status] || status}`;
+    const result = await sendEmail(env, {
+      to: customer.email,
+      from: buildFromAddress(client),
+      replyTo: client.reply_email || undefined,
+      subject,
+      html: buildOrderStatusEmail(
+        client,
+        { reference: order.order_number, total: order.total },
+        customer,
+        status
+      ),
+    }).catch((error) => {
+      console.error(`[${requestId}] Order status email failed:`, error?.message || error);
+      return null;
+    });
+
+    await logEmail(
+      env,
+      {
+        clientId,
+        relatedType: "order",
+        relatedId: order.id,
+        recipient: customer.email,
+        subject,
+        resendId: result?.id || null,
+      },
+      { requestId }
+    );
+  } catch (error) {
+    console.error(`[${requestId}] Could not send order status email:`, error?.message || error);
+  }
 }
 
 // ==================================================
@@ -239,6 +320,11 @@ async function handleDashboardCreate(request, env, resource) {
   const payload = await parseJsonBody(request);
   if (!payload) return jsonResponse({ success: false, error: "Invalid or missing JSON body." }, 400);
 
+  if (resource === "products" && hasInventoryFields(payload)) {
+    const planBlocked = assertPlan(auth, FEATURE_MIN_PLAN.inventory_edits);
+    if (planBlocked) return planBlocked;
+  }
+
   const mappedPayload = mapResourceFields({ ...payload, clientId }, resource, "toSnake");
 
   // ── Auto-generate SKU for products if missing ────────────────
@@ -393,14 +479,28 @@ async function handleDashboardUpdate(request, env, resource, id) {
   if (auth.error) return auth.error;
   const { clientId } = auth;
 
+  const requestId = generateRequestId();
   const payload = await parseJsonBody(request);
   if (!payload) return jsonResponse({ success: false, error: "Invalid or missing JSON body." }, 400);
+
+  if (resource === "products" && hasInventoryFields(payload)) {
+    const planBlocked = assertPlan(auth, FEATURE_MIN_PLAN.inventory_edits);
+    if (planBlocked) return planBlocked;
+  }
+
+  const statusChanging = resource === "orders" && typeof payload.status === "string";
+  if (statusChanging && SHIPPING_STATUSES.has(payload.status)) {
+    const planBlocked = assertPlan(auth, FEATURE_MIN_PLAN.order_shipping);
+    if (planBlocked) return planBlocked;
+  }
 
   const mappedPayload = mapResourceFields(payload, resource, "toSnake");
 
   const existing = await supabaseFetch(
     env,
-    `${resource}?id=eq.${encodeURIComponent(id)}&client_id=eq.${encodeURIComponent(clientId)}&select=id`
+    `${resource}?id=eq.${encodeURIComponent(id)}&client_id=eq.${encodeURIComponent(
+      clientId
+    )}&select=${resource === "orders" ? "id,status" : "id"}`
   );
   if (!existing || !existing.length) {
     return jsonResponse({ success: false, error: "Resource not found." }, 404);
@@ -408,12 +508,21 @@ async function handleDashboardUpdate(request, env, resource, id) {
 
   // ── Sanitize: remove any fields not in the known columns ─────
   const sanitized = sanitizePayload(mappedPayload, resource);
+  const statusActuallyChanged =
+    statusChanging && sanitized.status !== existing[0].status;
+  if (statusActuallyChanged) {
+    sanitized.status_updated_at = new Date().toISOString();
+  }
 
   await supabaseFetch(env, `${resource}?id=eq.${encodeURIComponent(id)}`, {
     method: "PATCH",
     prefer: "return=minimal",
     body: JSON.stringify(sanitized),
   });
+
+  if (statusActuallyChanged) {
+    await emailOrderStatus(env, clientId, id, sanitized.status, requestId);
+  }
 
   if (WEBSITE_RESOURCES.has(resource)) await markSiteDirty(env, clientId);
 
@@ -623,6 +732,24 @@ async function handleTeamInvite(request, env) {
 
   const planBlocked = assertPlan(auth, FEATURE_MIN_PLAN.team_invite);
   if (planBlocked) return planBlocked;
+
+  const seatLimit = SEAT_LIMITS[getEffectivePlan(auth.client)] ?? 1;
+  const currentMembers = await supabaseFetch(
+    env,
+    `team_members?client_id=eq.${encodeURIComponent(clientId)}&active=eq.true&select=id`
+  );
+  const seatsUsed = (currentMembers?.length || 0) + 1; // include the owner
+  if (seatsUsed >= seatLimit) {
+    return jsonResponse(
+      {
+        success: false,
+        error: `Your plan includes ${seatLimit} seat${seatLimit === 1 ? "" : "s"}. Remove a team member or upgrade to add more.`,
+        seat_limit: seatLimit,
+        seats_used: seatsUsed,
+      },
+      403
+    );
+  }
 
   const payload = await parseJsonBody(request);
   if (!payload) return jsonResponse({ success: false, error: "Invalid or missing JSON body." }, 400);

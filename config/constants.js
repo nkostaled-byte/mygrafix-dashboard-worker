@@ -122,8 +122,8 @@ export const RESOURCE_MIN_PLAN = {
   products: "starter",
   services: "starter",
   submissions: "starter",
-  gallery: "business",
-  reviews: "business",
+  gallery: "growth",
+  reviews: "growth",
   staff: "business",
   team_members: "business",
   invoices: "business",
@@ -134,7 +134,9 @@ export const RESOURCE_MIN_PLAN = {
 export const FEATURE_MIN_PLAN = {
   metrics: "free", // Overview dashboard KPI cards (available on Free)
   team_invite: "business", // Team Members & Staff Access
-  csv_export: "business", // Reports & Exports
+  csv_export: "growth", // Reports & Exports
+  inventory_edits: "business", // Inventory Tracking
+  order_shipping: "professional", // Shipping status & customer tracking
 };
 
 // ==================================================

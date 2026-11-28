@@ -11,7 +11,9 @@
 import { jsonResponse } from "../lib/responses.js";
 import { generateRequestId, parseJsonBody } from "../lib/utils.js";
 import { EMAIL_REGEX } from "../config/constants.js";
+import { supabaseFetch } from "../lib/supabase.js";
 import { loadClient } from "../services/clientService.js";
+import { findOrCreateCustomer } from "../services/customerService.js";
 import { logEmail } from "../services/submissionService.js";
 import {
   buildExternalOrderCustomerEmail,
@@ -29,6 +31,14 @@ function timingSafeEqual(a, b) {
 
 function clip(value, maxLength) {
   return String(value ?? "").trim().slice(0, maxLength);
+}
+
+function parseItemLine(line) {
+  const text = String(line ?? "").trim();
+  const match = text.match(/^(\d+)\s*x\s+(.+)$/i);
+  return match
+    ? { name: match[2].trim(), quantity: Math.max(1, Number(match[1]) || 1), price: 0 }
+    : { name: text, quantity: 1, price: 0 };
 }
 
 export async function handleOrderNotification(request, env) {
@@ -110,6 +120,55 @@ export async function handleOrderNotification(request, env) {
     },
   };
 
+  // Record the paid order so the dashboard can move it through the shipping
+  // statuses and the customer can track it. PayFast retries must not duplicate.
+  let dbOrder = null;
+  try {
+    const existing = await supabaseFetch(
+      env,
+      `orders?client_id=eq.${encodeURIComponent(clientId)}&order_number=eq.${encodeURIComponent(reference)}&select=id,status`,
+      { requestId }
+    );
+    if (existing && existing.length) {
+      return jsonResponse({ success: true, duplicate: true, orderId: existing[0].id });
+    }
+
+    const dbCustomer = await findOrCreateCustomer(env, clientId, order.customer, { requestId });
+    const items = order.items.map(parseItemLine);
+    const notes = [
+      order.schedule && `Schedule: ${order.schedule}`,
+      order.recipient && `Recipient: ${order.recipient}`,
+      order.cardMessage && `Gift card: ${order.cardMessage}`,
+      order.notes,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const [created] = await supabaseFetch(env, "orders", {
+      method: "POST",
+      body: JSON.stringify({
+        client_id: clientId,
+        customer_id: dbCustomer.id,
+        customer_name: order.customer.name,
+        order_number: reference,
+        status: "paid",
+        subtotal: total,
+        tax: 0,
+        total,
+        payment_method: "online",
+        items,
+        items_count: items.reduce((sum, item) => sum + item.quantity, 0),
+        fulfillment: order.fulfillment || null,
+        notes: notes || null,
+      }),
+      requestId,
+    });
+    dbOrder = created;
+  } catch (error) {
+    // A storage failure must not stop the customer's confirmation email.
+    console.error(`[${requestId}] Could not record paid order:`, error?.message || error);
+  }
+
   const from = buildFromAddress(client);
   const replyTo = client.reply_email || undefined;
   const customerSubject = `Order confirmed - ${reference}`;
@@ -146,7 +205,7 @@ export async function handleOrderNotification(request, env) {
       {
         clientId,
         relatedType: "order",
-        relatedId: null,
+        relatedId: dbOrder?.id || null,
         recipient: order.customer.email,
         subject: customerSubject,
         resendId: customerResult?.id || null,
@@ -159,7 +218,7 @@ export async function handleOrderNotification(request, env) {
           {
             clientId,
             relatedType: "order",
-            relatedId: null,
+            relatedId: dbOrder?.id || null,
             recipient: client.owner_email,
             subject: ownerSubject,
             resendId: ownerResult?.id || null,

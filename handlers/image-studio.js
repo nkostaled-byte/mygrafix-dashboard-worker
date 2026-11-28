@@ -26,9 +26,20 @@ import { checkRateLimit } from "../lib/rateLimit.js";
 import { supabaseFetch } from "../lib/supabase.js";
 import { createImageAccessToken, verifyImageAccessToken } from "../lib/imageStudioToken.js";
 import { CORS_HEADERS, IMAGE_STUDIO_RATE_LIMIT } from "../config/constants.js";
+import { loadClient } from "../services/clientService.js";
+import { getEffectivePlan } from "../lib/planAccess.js";
 
 const DEFAULT_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 const DEFAULT_DAILY_LIMIT = 10;
+export const PLAN_DAILY_LIMITS = {
+  free: 10,
+  starter: 25,
+  growth: 50,
+  business: 100,
+  professional: 250,
+  enterprise: 500,
+};
+const MAX_DAILY_LIMIT = 1000;
 const MAX_PROMPT_LENGTH = 1200;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const PROVIDER_TIMEOUT_MS = 90_000;
@@ -83,10 +94,14 @@ function error(message, status = 400) {
   return jsonResponse({ success: false, error: message }, status);
 }
 
-function dailyLimit(env) {
-  const configured = Number(env.IMAGE_STUDIO_DAILY_LIMIT || DEFAULT_DAILY_LIMIT);
-  if (!Number.isFinite(configured)) return DEFAULT_DAILY_LIMIT;
-  return Math.min(100, Math.max(1, Math.floor(configured)));
+export function dailyLimit(env, plan = "free") {
+  // An explicit env override still wins for support/ops.
+  const override = Number(env.IMAGE_STUDIO_DAILY_LIMIT);
+  const configured =
+    Number.isFinite(override) && override > 0
+      ? override
+      : PLAN_DAILY_LIMITS[plan] ?? DEFAULT_DAILY_LIMIT;
+  return Math.min(MAX_DAILY_LIMIT, Math.max(1, Math.floor(configured)));
 }
 
 function modelName(env) {
@@ -102,7 +117,13 @@ async function authenticate(request, env) {
     return { error: error("Complete your business setup before using Image Studio.", 403) };
   }
 
-  return { userId: claims.sub, clientId };
+  let plan = "free";
+  try {
+    plan = getEffectivePlan(await loadClient(env, clientId));
+  } catch {
+    // Fall back to the Free quota rather than blocking Image Studio entirely.
+  }
+  return { userId: claims.sub, clientId, plan };
 }
 
 function serializeUsage(result) {
@@ -140,19 +161,19 @@ async function buildImageUrls(request, env, userId, imageId) {
   };
 }
 
-async function getUsage(env, userId) {
+async function getUsage(env, userId, limit) {
   const result = await supabaseFetch(env, "get_image_generation_usage", {
     method: "POST",
     isRpc: true,
     body: JSON.stringify({
       p_auth_user_id: userId,
-      p_limit: dailyLimit(env),
+      p_limit: limit,
     }),
   });
   return serializeUsage(result);
 }
 
-async function reserveQuota(env, { userId, clientId, prompt, style, aspectRatio, requestId }) {
+async function reserveQuota(env, { userId, clientId, prompt, style, aspectRatio, requestId, limit }) {
   const body = JSON.stringify({
     p_auth_user_id: userId,
     p_client_id: clientId,
@@ -160,7 +181,7 @@ async function reserveQuota(env, { userId, clientId, prompt, style, aspectRatio,
     p_style: style,
     p_aspect_ratio: aspectRatio,
     p_request_id: requestId,
-    p_limit: dailyLimit(env),
+    p_limit: limit,
   });
 
   try {
@@ -299,7 +320,7 @@ export async function handleImageStudioUsage(request, env) {
   if (auth.error) return auth.error;
 
   try {
-    const usage = await getUsage(env, auth.userId);
+    const usage = await getUsage(env, auth.userId, dailyLimit(env, auth.plan));
     return jsonResponse({ success: true, data: usage }, 200, { "Cache-Control": "no-store" });
   } catch (err) {
     console.error("Image Studio usage failed:", err?.message || "unknown error");
@@ -343,6 +364,8 @@ export async function handleImageStudioGenerate(request, env) {
   if (!env.AI) return error("Image generation is not configured. Please contact support.", 503);
   if (!env.R2_BUCKET) return error("Image storage is not configured. Please contact support.", 503);
 
+  const limit = dailyLimit(env, auth.plan);
+
   const body = await parseJsonBody(request);
   if (!body) return error("Invalid or missing JSON body.");
 
@@ -373,6 +396,7 @@ export async function handleImageStudioGenerate(request, env) {
       style,
       aspectRatio,
       requestId,
+      limit,
     });
   } catch (err) {
     console.error("Image Studio quota reservation failed:", err?.message || "unknown error");
@@ -385,7 +409,7 @@ export async function handleImageStudioGenerate(request, env) {
     return jsonResponse(
       {
         success: false,
-        error: `You've used all ${dailyLimit(env)} image generations for today. Your daily allowance resets at midnight.`,
+        error: `You've used all ${limit} image generations for today. Your daily allowance resets at midnight.`,
         data: serializeUsage(reservation),
       },
       429
@@ -402,7 +426,7 @@ export async function handleImageStudioGenerate(request, env) {
         const row = rows?.[0];
         if (row) {
           const urls = await buildImageUrls(request, env, auth.userId, row.id);
-          const usage = await getUsage(env, auth.userId);
+          const usage = await getUsage(env, auth.userId, limit);
           return jsonResponse({ success: true, data: { generation: serializeGeneration(row, urls), usage } });
         }
       } catch (err) {
@@ -424,7 +448,10 @@ export async function handleImageStudioGenerate(request, env) {
   let uploaded = false;
 
   try {
-    const imageBuffer = await runImageModel(env, { prompt: buildPrompt(prompt, style), aspectRatio });
+    const imageBuffer = await runImageModel(env, {
+      prompt: buildPrompt(prompt, style),
+      aspectRatio,
+    });
     if (!(imageBuffer instanceof ArrayBuffer) || imageBuffer.byteLength === 0) {
       throw new Error("The image provider returned an empty image.");
     }

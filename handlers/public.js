@@ -31,9 +31,24 @@ export async function handlePublicSite(url, env) {
     return jsonResponse({ success: false, error: "Business not found." }, 404);
   }
 
-  // Query each table independently — failures return [] instead of crashing
+  // Query each table independently — failures return [] instead of crashing.
+  // Products use an explicit column allowlist: cost_price, stock_qty,
+  // low_stock_warning and barcode are inventory-only and must stay private.
+  const productColumns = [
+    "id",
+    "name",
+    "category_id",
+    "price",
+    "image_url",
+    "variants",
+    "slug",
+    "description",
+    "whats_included",
+    "categories(name)",
+  ].join(",");
+
   const [products, services, staff, reviews, gallery] = await Promise.all([
-    safeQuery(env, `products?client_id=eq.${encodeURIComponent(clientId)}&display_on_website=eq.true&or=(is_hidden.is.null,is_hidden.eq.false)&select=*&order=name.asc`, requestId),
+    safeQuery(env, `products?client_id=eq.${encodeURIComponent(clientId)}&display_on_website=eq.true&or=(is_hidden.is.null,is_hidden.eq.false)&select=${productColumns}&order=name.asc`, requestId),
     safeQuery(env, `services?client_id=eq.${encodeURIComponent(clientId)}&display_on_website=eq.true&active=eq.true&select=*&order=name.asc`, requestId),
     safeQuery(env, `staff?client_id=eq.${encodeURIComponent(clientId)}&active=eq.true&select=*&order=name.asc`, requestId),
     safeQuery(env, `reviews?client_id=eq.${encodeURIComponent(clientId)}&select=*&order=created_at.desc`, requestId),

@@ -20,6 +20,7 @@ import { handleOptions, jsonResponse } from "./lib/responses.js";
 import { generateRequestId } from "./lib/utils.js";
 import { handleSubmission } from "./handlers/forms.js";
 import { handlePublicSite, handlePublicAvailability } from "./handlers/public.js";
+import { handlePublicOrder } from "./handlers/order-tracking.js";
 import { handleDashboardRoute } from "./handlers/dashboard.js";
 import { handleClaimAccount, handleRelinkAccount, handleClaimStatus, handleGetClientSettings, handleUpdateClientSettings } from "./handlers/claim.js";
 import { handleSearch } from "./handlers/search.js";
@@ -87,6 +88,10 @@ export default {
       // ---- Public endpoints ----
       if (request.method === "GET" && url.pathname === "/api/public/site") {
         return await handlePublicSite(url, env);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/public/order") {
+        return await handlePublicOrder(request, env);
       }
 
       if (request.method === "GET" && url.pathname === "/api/public/availability") {
