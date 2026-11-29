@@ -42,7 +42,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 
 // config/constants.js
-var CORS_HEADERS, EMAIL_REGEX, VALID_STATUSES, IP_RATE_LIMIT, CLIENT_RATE_LIMIT, AI_PRODUCT_IMAGE_RATE_LIMIT, DEFAULT_AI_PRODUCT_IMAGE_LIMIT, IMAGE_STUDIO_RATE_LIMIT, ALLOWED_UPLOAD_TYPES, EXTENSION_BY_TYPE, MAX_UPLOAD_BYTES, ALLOWED_UPLOAD_FOLDERS, FORM_COPY, DEFAULT_FORM_COPY, EXPORTABLE_TABLES, ALLOWED_DASHBOARD_RESOURCES, FEATURE_MIN_PLAN, SUPABASE_TIMEOUT_MS, MAX_RETRIES, RETRY_BASE_DELAY_MS, WORKER_VERSION;
+var CORS_HEADERS, EMAIL_REGEX, VALID_STATUSES, IP_RATE_LIMIT, CLIENT_RATE_LIMIT, AI_PRODUCT_IMAGE_RATE_LIMIT, DEFAULT_AI_PRODUCT_IMAGE_LIMIT, IMAGE_STUDIO_RATE_LIMIT, ALLOWED_UPLOAD_TYPES, EXTENSION_BY_TYPE, MAX_UPLOAD_BYTES, ALLOWED_UPLOAD_FOLDERS, FORM_COPY, DEFAULT_FORM_COPY, EXPORTABLE_TABLES, ALLOWED_DASHBOARD_RESOURCES, RESOURCE_MIN_PLAN, RESOURCE_MIN_HOSTING, FEATURE_MIN_PLAN, FEATURE_MIN_HOSTING, SUPABASE_TIMEOUT_MS, MAX_RETRIES, RETRY_BASE_DELAY_MS, WORKER_VERSION;
 var init_constants = __esm({
   "config/constants.js"() {
     CORS_HEADERS = {
@@ -116,6 +116,28 @@ var init_constants = __esm({
       "reviews",
       "clients"
     ];
+    RESOURCE_MIN_PLAN = {
+      orders: "free",
+      customers: "free",
+      bookings: "free",
+      products: "starter",
+      services: "starter",
+      submissions: "starter",
+      gallery: "business",
+      reviews: "business",
+      staff: "business",
+      team_members: "business",
+      invoices: "business",
+      clients: "free"
+    };
+    RESOURCE_MIN_HOSTING = {
+      submissions: "hosting-basic",
+      gallery: "hosting-pro",
+      products: "hosting-ecommerce",
+      services: "hosting-ecommerce",
+      orders: "hosting-ecommerce",
+      invoices: "hosting-ecommerce"
+    };
     FEATURE_MIN_PLAN = {
       metrics: "free",
       // Overview dashboard KPI cards (available on Free)
@@ -127,6 +149,10 @@ var init_constants = __esm({
       // Inventory Tracking
       order_shipping: "professional"
       // Shipping status & customer tracking
+    };
+    FEATURE_MIN_HOSTING = {
+      inventory_edits: "hosting-ecommerce-pro",
+      order_shipping: "hosting-ecommerce-pro"
     };
     SUPABASE_TIMEOUT_MS = 2e4;
     MAX_RETRIES = 2;
@@ -6250,6 +6276,9 @@ var HOSTING_NAMES = {
   "hosting-ecommerce": "E-commerce Hosting",
   "hosting-ecommerce-pro": "E-commerce Pro Hosting"
 };
+var HOSTING_EQUIVALENT_PLAN = {
+  "hosting-ecommerce-pro": "professional"
+};
 var SEAT_LIMITS = {
   free: 1,
   starter: 1,
@@ -6276,12 +6305,19 @@ function getPlanTier(plan) {
   return PLAN_TIERS[plan] ?? PLAN_TIERS.free;
 }
 __name(getPlanTier, "getPlanTier");
+function getEntitlementPlan(client) {
+  const osPlan = getEffectivePlan(client);
+  const hostingPlan = getEffectiveHostingPlan(client);
+  const equivalent = hostingPlan ? HOSTING_EQUIVALENT_PLAN[hostingPlan] : null;
+  return getPlanTier(equivalent) > getPlanTier(osPlan) ? equivalent : osPlan;
+}
+__name(getEntitlementPlan, "getEntitlementPlan");
 function getHostingTier(plan) {
   return HOSTING_TIERS[plan] ?? 0;
 }
 __name(getHostingTier, "getHostingTier");
 function canAccessPlan(client, minPlan) {
-  return getPlanTier(getEffectivePlan(client)) >= getPlanTier(minPlan);
+  return getPlanTier(getEntitlementPlan(client)) >= getPlanTier(minPlan);
 }
 __name(canAccessPlan, "canAccessPlan");
 function canAccessHosting(client, minHostingPlan) {
@@ -6346,13 +6382,41 @@ async function authenticateDashboardRequest(request, env) {
   if (!resolved) return { error: jsonResponse({ success: false, error: "No client account linked to this login." }, 403) };
   const client = await loadClient(env, resolved.clientId);
   const plan = getEffectivePlan(client);
-  return { claims, clientId: resolved.clientId, role: resolved.role, client, plan, planTier: getPlanTier(plan) };
+  const entitlementPlan = getEntitlementPlan(client);
+  const hostingPlan = getEffectiveHostingPlan(client);
+  return {
+    claims,
+    clientId: resolved.clientId,
+    role: resolved.role,
+    client,
+    plan,
+    entitlementPlan,
+    planTier: getPlanTier(entitlementPlan),
+    hostingPlan,
+    hostingTier: getHostingTier(hostingPlan)
+  };
 }
 __name(authenticateDashboardRequest, "authenticateDashboardRequest");
 function assertPlan(auth, minPlan) {
   return auth.planTier >= getPlanTier(minPlan) ? null : planAccessDenied(minPlan);
 }
 __name(assertPlan, "assertPlan");
+function assertResource(auth, resource) {
+  const planMin = RESOURCE_MIN_PLAN[resource];
+  const hostingMin = RESOURCE_MIN_HOSTING[resource];
+  if (planMin && auth.planTier >= getPlanTier(planMin)) return null;
+  if (hostingMin && auth.hostingTier >= getHostingTier(hostingMin)) return null;
+  return accessDenied({ plan: planMin, hosting: hostingMin });
+}
+__name(assertResource, "assertResource");
+function assertFeature(auth, feature) {
+  const planMin = FEATURE_MIN_PLAN[feature];
+  const hostingMin = FEATURE_MIN_HOSTING[feature];
+  if (planMin && auth.planTier >= getPlanTier(planMin)) return null;
+  if (hostingMin && auth.hostingTier >= getHostingTier(hostingMin)) return null;
+  return accessDenied({ plan: planMin, hosting: hostingMin });
+}
+__name(assertFeature, "assertFeature");
 function hasInventoryFields(payload) {
   return ["stockQty", "stock_qty", "lowStockWarning", "low_stock_warning"].some(
     (key) => payload[key] !== void 0
@@ -6906,7 +6970,7 @@ async function handleTeamInvite(request, env) {
   }
   const planBlocked = assertPlan(auth, FEATURE_MIN_PLAN.team_invite);
   if (planBlocked) return planBlocked;
-  const seatLimit = SEAT_LIMITS[getEffectivePlan(auth.client)] ?? 1;
+  const seatLimit = SEAT_LIMITS[getEntitlementPlan(auth.client)] ?? 1;
   const currentMembers = await supabaseFetch(
     env,
     `team_members?client_id=eq.${encodeURIComponent(clientId)}&active=eq.true&select=id`
@@ -8178,6 +8242,7 @@ var HOSTING_PLANS = [
     storageGb: null,
     backups: false,
     features: [
+      "Every My Business OS dashboard feature",
       "Inventory management",
       "POS for in-store sales",
       "Advanced order management",
@@ -28977,7 +29042,7 @@ async function authenticate2(request, env) {
   }
   let plan = "free";
   try {
-    plan = getEffectivePlan(await loadClient(env, clientId));
+    plan = getEntitlementPlan(await loadClient(env, clientId));
   } catch {
   }
   return { userId: claims.sub, clientId, plan };

@@ -24,6 +24,7 @@ import { logEmail } from "../services/submissionService.js";
 import {
   getEffectivePlan,
   getEffectiveHostingPlan,
+  getEntitlementPlan,
   getPlanTier,
   getHostingTier,
   accessDenied,
@@ -67,7 +68,19 @@ async function authenticateDashboardRequest(request, env) {
 
   const client = await loadClient(env, resolved.clientId);
   const plan = getEffectivePlan(client);
-  return { claims, clientId: resolved.clientId, role: resolved.role, client, plan, planTier: getPlanTier(plan) };
+  const entitlementPlan = getEntitlementPlan(client);
+  const hostingPlan = getEffectiveHostingPlan(client);
+  return {
+    claims,
+    clientId: resolved.clientId,
+    role: resolved.role,
+    client,
+    plan,
+    entitlementPlan,
+    planTier: getPlanTier(entitlementPlan),
+    hostingPlan,
+    hostingTier: getHostingTier(hostingPlan),
+  };
 }
 
 /**
@@ -76,6 +89,27 @@ async function authenticateDashboardRequest(request, env) {
  */
 function assertPlan(auth, minPlan) {
   return auth.planTier >= getPlanTier(minPlan) ? null : planAccessDenied(minPlan);
+}
+
+/**
+ * Resource guard: allowed by the dashboard plan OR by the hosting plan.
+ * Hosting access never grants a dashboard plan — only the mapped resource.
+ */
+function assertResource(auth, resource) {
+  const planMin = RESOURCE_MIN_PLAN[resource];
+  const hostingMin = RESOURCE_MIN_HOSTING[resource];
+  if (planMin && auth.planTier >= getPlanTier(planMin)) return null;
+  if (hostingMin && auth.hostingTier >= getHostingTier(hostingMin)) return null;
+  return accessDenied({ plan: planMin, hosting: hostingMin });
+}
+
+/** In-page feature guard, same either-product rule. */
+function assertFeature(auth, feature) {
+  const planMin = FEATURE_MIN_PLAN[feature];
+  const hostingMin = FEATURE_MIN_HOSTING[feature];
+  if (planMin && auth.planTier >= getPlanTier(planMin)) return null;
+  if (hostingMin && auth.hostingTier >= getHostingTier(hostingMin)) return null;
+  return accessDenied({ plan: planMin, hosting: hostingMin });
 }
 
 // Inventory fields are Business+ even though products themselves start at Starter.
@@ -749,7 +783,7 @@ async function handleTeamInvite(request, env) {
   const planBlocked = assertPlan(auth, FEATURE_MIN_PLAN.team_invite);
   if (planBlocked) return planBlocked;
 
-  const seatLimit = SEAT_LIMITS[getEffectivePlan(auth.client)] ?? 1;
+  const seatLimit = SEAT_LIMITS[getEntitlementPlan(auth.client)] ?? 1;
   const currentMembers = await supabaseFetch(
     env,
     `team_members?client_id=eq.${encodeURIComponent(clientId)}&active=eq.true&select=id`

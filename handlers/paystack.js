@@ -194,6 +194,7 @@ const HOSTING_PLANS = [
     storageGb: null,
     backups: false,
     features: [
+      "Every My Business OS dashboard feature",
       "Inventory management",
       "POS for in-store sales",
       "Advanced order management",

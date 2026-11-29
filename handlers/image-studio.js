@@ -27,7 +27,7 @@ import { supabaseFetch } from "../lib/supabase.js";
 import { createImageAccessToken, verifyImageAccessToken } from "../lib/imageStudioToken.js";
 import { CORS_HEADERS, IMAGE_STUDIO_RATE_LIMIT } from "../config/constants.js";
 import { loadClient } from "../services/clientService.js";
-import { getEffectivePlan } from "../lib/planAccess.js";
+import { getEntitlementPlan } from "../lib/planAccess.js";
 
 const DEFAULT_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 const DEFAULT_DAILY_LIMIT = 10;
@@ -119,7 +119,7 @@ async function authenticate(request, env) {
 
   let plan = "free";
   try {
-    plan = getEffectivePlan(await loadClient(env, clientId));
+    plan = getEntitlementPlan(await loadClient(env, clientId));
   } catch {
     // Fall back to the Free quota rather than blocking Image Studio entirely.
   }

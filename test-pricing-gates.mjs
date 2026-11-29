@@ -6,6 +6,8 @@ import {
   getHostingTier,
   canAccess,
   getEffectiveHostingPlan,
+  getEntitlementPlan,
+  canAccessPlan,
   SEAT_LIMITS,
 } from "./lib/planAccess.js";
 import { FEATURE_MIN_PLAN, FEATURE_MIN_HOSTING } from "./config/constants.js";
@@ -63,7 +65,13 @@ assert.equal(canAccess(hostingOnly, { hosting: "hosting-pro" }), true);
 assert.equal(canAccess(hostingOnly, { hosting: "hosting-ecommerce-pro" }), false);
 assert.equal(canAccess(hostingPro, { hosting: "hosting-ecommerce-pro" }), true);
 assert.equal(canAccess(hostingPro, { plan: "business", hosting: "hosting-ecommerce-pro" }), true);
-assert.equal(canAccess(hostingPro, { plan: "business" }), false);
+assert.equal(canAccess(hostingPro, { plan: "business" }), true, "E-commerce Pro includes every dashboard feature");
+assert.equal(canAccess(hostingPro, { plan: "professional" }), true);
+assert.equal(canAccess(hostingOnly, { plan: "professional" }), false, "E-commerce does not include the full dashboard");
+assert.equal(getEntitlementPlan(hostingPro), "professional");
+assert.equal(SEAT_LIMITS[getEntitlementPlan(hostingPro)], 25, "E-commerce Pro gets Professional seats");
+assert.equal(dailyLimit({}, getEntitlementPlan(hostingPro)), 250, "E-commerce Pro gets Professional AI quota");
+assert.equal(canAccessPlan(hostingPro, "business"), true, "Business-level tools are included");
 
 const osPlans = await (await handlePricing()).json();
 const hostingPlans = await (await handleHostingPricing()).json();
