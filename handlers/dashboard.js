@@ -11,11 +11,25 @@ import { jsonResponse } from "../lib/responses.js";
 import { parseJsonBody, generateRequestId, generateReference, mapResourceFields } from "../lib/utils.js";
 import { verifySupabaseJwt, resolveUserRole } from "../lib/auth.js";
 import { supabaseFetch, supabaseAdminCreateUser } from "../lib/supabase.js";
-import { ALLOWED_DASHBOARD_RESOURCES, RESOURCE_MIN_PLAN, FEATURE_MIN_PLAN } from "../config/constants.js";
+import {
+  ALLOWED_DASHBOARD_RESOURCES,
+  RESOURCE_MIN_PLAN,
+  RESOURCE_MIN_HOSTING,
+  FEATURE_MIN_PLAN,
+  FEATURE_MIN_HOSTING,
+} from "../config/constants.js";
 import { findOrCreateCustomer } from "../services/customerService.js";
 import { loadClient } from "../services/clientService.js";
 import { logEmail } from "../services/submissionService.js";
-import { getEffectivePlan, getPlanTier, planAccessDenied, SEAT_LIMITS } from "../lib/planAccess.js";
+import {
+  getEffectivePlan,
+  getEffectiveHostingPlan,
+  getPlanTier,
+  getHostingTier,
+  accessDenied,
+  planAccessDenied,
+  SEAT_LIMITS,
+} from "../lib/planAccess.js";
 import { buildFromAddress, buildOrderStatusEmail, sendEmail } from "../lib/email.js";
 
 // ==================================================
@@ -65,8 +79,10 @@ function assertPlan(auth, minPlan) {
 }
 
 // Inventory fields are Business+ even though products themselves start at Starter.
+// Inventory-only fields are gated. Basic product fields (price, cost, stock)
+// remain available to E-commerce hosting and Starter dashboard plans.
 function hasInventoryFields(payload) {
-  return ["stockQty", "stock_qty", "lowStockWarning", "low_stock_warning", "costPrice", "cost_price"].some(
+  return ["stockQty", "stock_qty", "lowStockWarning", "low_stock_warning"].some(
     (key) => payload[key] !== undefined
   );
 }
@@ -321,7 +337,7 @@ async function handleDashboardCreate(request, env, resource) {
   if (!payload) return jsonResponse({ success: false, error: "Invalid or missing JSON body." }, 400);
 
   if (resource === "products" && hasInventoryFields(payload)) {
-    const planBlocked = assertPlan(auth, FEATURE_MIN_PLAN.inventory_edits);
+    const planBlocked = assertFeature(auth, "inventory_edits");
     if (planBlocked) return planBlocked;
   }
 
@@ -484,13 +500,13 @@ async function handleDashboardUpdate(request, env, resource, id) {
   if (!payload) return jsonResponse({ success: false, error: "Invalid or missing JSON body." }, 400);
 
   if (resource === "products" && hasInventoryFields(payload)) {
-    const planBlocked = assertPlan(auth, FEATURE_MIN_PLAN.inventory_edits);
+    const planBlocked = assertFeature(auth, "inventory_edits");
     if (planBlocked) return planBlocked;
   }
 
   const statusChanging = resource === "orders" && typeof payload.status === "string";
   if (statusChanging && SHIPPING_STATUSES.has(payload.status)) {
-    const planBlocked = assertPlan(auth, FEATURE_MIN_PLAN.order_shipping);
+    const planBlocked = assertFeature(auth, "order_shipping");
     if (planBlocked) return planBlocked;
   }
 
@@ -839,7 +855,7 @@ export async function handleDashboardRoute(request, env, url) {
     if (auth.role === "staff" && !STAFF_ALLOWED_RESOURCES.has(resource)) {
       return jsonResponse({ success: false, error: "Insufficient permissions." }, 403);
     }
-    const planBlocked = assertPlan(auth, RESOURCE_MIN_PLAN[resource] || "starter");
+    const planBlocked = assertResource(auth, resource);
     if (planBlocked) return planBlocked;
     return await handleDashboardUpdate(request, env, resource, id);
   }
@@ -853,7 +869,7 @@ export async function handleDashboardRoute(request, env, url) {
     if (auth.role === "staff" && !STAFF_ALLOWED_RESOURCES.has(resource)) {
       return jsonResponse({ success: false, error: "Insufficient permissions." }, 403);
     }
-    const planBlocked = assertPlan(auth, RESOURCE_MIN_PLAN[resource] || "starter");
+    const planBlocked = assertResource(auth, resource);
     if (planBlocked) return planBlocked;
     if (request.method === "PUT") return await handleDashboardUpdate(request, env, resource, id);
     if (request.method === "DELETE") return await handleDashboardDelete(request, env, resource, id);
@@ -873,7 +889,7 @@ export async function handleDashboardRoute(request, env, url) {
     if (auth.role === "staff" && !STAFF_ALLOWED_RESOURCES.has(resource)) {
       return jsonResponse({ success: false, error: "Insufficient permissions." }, 403);
     }
-    const planBlocked = assertPlan(auth, RESOURCE_MIN_PLAN[resource] || "starter");
+    const planBlocked = assertResource(auth, resource);
     if (planBlocked) return planBlocked;
 
     if (request.method === "GET") return await handleDashboardList(request, env, resource);

@@ -122,21 +122,38 @@ export const RESOURCE_MIN_PLAN = {
   products: "starter",
   services: "starter",
   submissions: "starter",
-  gallery: "growth",
-  reviews: "growth",
+  gallery: "business",
+  reviews: "business",
   staff: "business",
   team_members: "business",
   invoices: "business",
   clients: "free",
 };
 
+// Minimum hosting plan that unlocks a dashboard resource independently of the
+// Business OS subscription. Hosting customers never receive a dashboard plan.
+export const RESOURCE_MIN_HOSTING = {
+  submissions: "hosting-basic",
+  gallery: "hosting-pro",
+  products: "hosting-ecommerce",
+  services: "hosting-ecommerce",
+  orders: "hosting-ecommerce",
+  invoices: "hosting-ecommerce",
+};
+
 // Minimum plan for miscellaneous dashboard features not tied to a resource.
 export const FEATURE_MIN_PLAN = {
   metrics: "free", // Overview dashboard KPI cards (available on Free)
   team_invite: "business", // Team Members & Staff Access
-  csv_export: "growth", // Reports & Exports
+  csv_export: "business", // Reports & Exports
   inventory_edits: "business", // Inventory Tracking
   order_shipping: "professional", // Shipping status & customer tracking
+};
+
+// Hosting alternatives for the same in-page features.
+export const FEATURE_MIN_HOSTING = {
+  inventory_edits: "hosting-ecommerce-pro",
+  order_shipping: "hosting-ecommerce-pro",
 };
 
 // ==================================================

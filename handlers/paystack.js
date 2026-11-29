@@ -3,7 +3,7 @@
  * ================================
  * Supports two independent subscription products per workspace:
  *   - "os"       (Business OS plans: free/starter/business/professional)
- *   - "hosting"  (Web hosting plans: hosting-basic/hosting-pro)
+ *   - "hosting"  (Hosting plans: basic, pro, e-commerce, e-commerce pro)
  *
  * Endpoints:
  * - POST /api/paystack/checkout    (auth) Start a subscription checkout { product, plan, billing }
@@ -26,6 +26,7 @@ import { jsonResponse } from "../lib/responses.js";
 import { parseJsonBody, generateRequestId, generateReference } from "../lib/utils.js";
 import { verifySupabaseJwt, resolveUserRole } from "../lib/auth.js";
 import { supabaseFetch } from "../lib/supabase.js";
+import { PLAN_NAMES } from "../lib/planAccess.js";
 
 const PAYSTACK_BASE = "https://api.paystack.co";
 const CURRENCY = "ZAR";
@@ -33,8 +34,9 @@ const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 const SUBSCRIPTION_INTERVAL = "monthly";
 const YEARLY_INTERVAL = "annually";
 
-// OS plan catalog — amounts are RAND values shown in R. Keep in sync with src/data/pricingData.ts
-// "free" is the default tier (no checkout — it is the downgrade target on cancel).
+// Dashboard plan catalog ? amounts are RAND values shown in R.
+// Keep in sync with src/data/pricingPlans.ts. "free" is the default tier and
+// the downgrade target on cancel; it has no checkout.
 const PLANS = [
   {
     id: "free",
@@ -63,18 +65,17 @@ const PLANS = [
     monthlyBillingText: "Billed monthly",
     yearlyBillingText: "R468 billed annually",
     features: [
-      "Website Dashboard",
       "Unlimited products & services",
       "POS",
-      "Contact Forms",
+      "Contact forms & submissions",
       "AI Image Studio (25/day)",
     ],
     includedFromPrevious: "Everything in Free +",
   },
   {
-    id: "growth",
-    name: "Growth",
-    tagline: "Growing shops, studios & salons",
+    id: "business",
+    name: "Business",
+    tagline: "Established teams & multi-service brands",
     monthlyPrice: 249,
     yearlyPrice: 199,
     monthlyBillingText: "Billed monthly",
@@ -82,87 +83,125 @@ const PLANS = [
     badge: "Most Popular",
     isPopular: true,
     features: [
-      "Online Bookings & E-Commerce",
-      "Website Manager",
-      "Gallery & Reviews",
-      "Reports & Exports",
-      "Custom Branding",
-      "Automated order & booking emails",
-      "AI Image Studio (50/day)",
-    ],
-    includedFromPrevious: "Everything in Starter +",
-  },
-  {
-    id: "business",
-    name: "Business",
-    tagline: "Established teams & multi-service brands",
-    monthlyPrice: 399,
-    yearlyPrice: 319,
-    monthlyBillingText: "Billed monthly",
-    yearlyBillingText: "R3,828 billed annually",
-    features: [
-      "Team Members & Staff Access (10 seats)",
+      "Team members & staff access (10 seats)",
       "Invoices & PDFs",
-      "Lead Generation & CRM",
-      "Inventory Tracking",
+      "Lead generation & CRM",
+      "Inventory tracking",
+      "Reviews & forms",
       "AI Image Studio (100/day)",
     ],
-    includedFromPrevious: "Everything in Growth +",
+    includedFromPrevious: "Everything in Starter +",
   },
   {
     id: "professional",
     name: "Professional",
     tagline: "High-volume businesses & fulfilment teams",
-    monthlyPrice: 749,
-    yearlyPrice: 599,
+    monthlyPrice: 549,
+    yearlyPrice: 439,
     monthlyBillingText: "Billed monthly",
-    yearlyBillingText: "R7,188 billed annually",
+    yearlyBillingText: "R5,268 billed annually",
     badge: "Best Value",
     isBestValue: true,
     features: [
-      "Order Shipping Status & Customer Tracking",
+      "Order shipping status & customer tracking",
+      "Customer order progress notifications",
+      "Advanced order management",
       "25 team seats (up from 10)",
+      "Advanced analytics",
       "AI Image Studio (250/day)",
-      "Advanced Analytics",
-      "Priority Support",
-      "Dedicated onboarding",
     ],
     includedFromPrevious: "Everything in Business +",
   },
 ];
 
-// Web hosting catalog — a separate subscription product for hosted clients.
+// Web hosting catalog ? a standalone product. Monthly billing only.
 const HOSTING_PLANS = [
   {
     id: "hosting-basic",
     name: "Basic Hosting",
-    tagline: "For single websites & personal sites",
+    tagline: "Website hosting with a custom domain",
+    audience: "Landing pages, portfolios and standard business websites",
     monthlyPrice: 99,
-    yearlyPrice: 79,
+    yearlyPrice: 99,
     monthlyBillingText: "Billed monthly",
-    yearlyBillingText: "R948 billed annually",
-    features: ["1 Website", "Unlimited file storage", "Free SSL Certificate", "Business Email", "Basic Support"],
+    yearlyBillingText: "Billed monthly",
+    storageGb: null,
+    backups: false,
+    features: [
+      "Website hosting & publishing",
+      "SSL certificate / HTTPS",
+      "Custom domain connection",
+      "Website pages, content & media",
+      "Contact forms",
+      "Form submissions in My Business OS",
+    ],
     includedFromPrevious: "",
   },
   {
     id: "hosting-pro",
     name: "Pro Hosting",
-    tagline: "For growing sites with higher traffic",
+    tagline: "Manage your own website gallery",
+    audience: "Businesses that manage their own visual website content",
     monthlyPrice: 199,
-    yearlyPrice: 159,
+    yearlyPrice: 199,
     monthlyBillingText: "Billed monthly",
-    yearlyBillingText: "R1,908 billed annually",
+    yearlyBillingText: "Billed monthly",
     badge: "Most Popular",
     isPopular: true,
+    storageGb: null,
+    backups: false,
     features: [
-      "Unlimited Websites",
-      "Unlimited file storage",
-      "Free SSL Certificates",
-      "Business Email",
-      "Daily Backups",
-      "Priority Support",
+      "Gallery management",
+      "Upload & update gallery images",
+      "AI image generation for gallery content",
+      "Publish images directly to your website",
     ],
-    includedFromPrevious: "Everything in Basic +",
+    includedFromPrevious: "Everything in Basic Hosting +",
+  },
+  {
+    id: "hosting-ecommerce",
+    name: "E-commerce",
+    tagline: "Sell products and services online",
+    audience: "Online-only stores selling products or services",
+    monthlyPrice: 399,
+    yearlyPrice: 399,
+    monthlyBillingText: "Billed monthly",
+    yearlyBillingText: "Billed monthly",
+    storageGb: null,
+    backups: false,
+    features: [
+      "Online store & product catalogue",
+      "Products & services management",
+      "Product & promotional image generation",
+      "Automatic product display on your website",
+      "Online order management",
+      "Order invoices",
+      "Automated order confirmation emails",
+    ],
+    includedFromPrevious: "Everything in Pro Hosting +",
+  },
+  {
+    id: "hosting-ecommerce-pro",
+    name: "E-commerce Pro",
+    tagline: "Online and in-store selling in one system",
+    audience: "Businesses running both an online store and a physical shop",
+    monthlyPrice: 799,
+    yearlyPrice: 799,
+    monthlyBillingText: "Billed monthly",
+    yearlyBillingText: "Billed monthly",
+    badge: "Best Value",
+    isBestValue: true,
+    storageGb: null,
+    backups: false,
+    features: [
+      "Inventory management",
+      "POS for in-store sales",
+      "Advanced order management",
+      "Shipping status tracking",
+      "Customer shipping notifications",
+      "Customer order progress updates",
+    ],
+    includedFromPrevious: "Everything in E-commerce +",
   },
 ];
 
@@ -272,6 +311,19 @@ async function getOrCreateCustomer(env, client, requestId) {
   return customerCode;
 }
 
+function paystackPlanName(product, plan, billing) {
+  if (product !== "hosting") {
+    return `Business OS ${plan.name} (${CURRENCY} ${billing})`;
+  }
+  const label = plan.name.includes("Hosting") ? plan.name : `${plan.name} Hosting`;
+  return `My Grafix ${label} (${CURRENCY} ${billing})`;
+}
+
+/** Detect the product from a Paystack plan name using the local catalogs. */
+export function productFromPlanName(name) {
+  return planIdFromName(name, "hosting") ? "hosting" : "os";
+}
+
 async function getOrCreatePlan(env, product, planId, billing, requestId) {
   const plan = getPlanById(product, planId);
   if (!plan) throw new Error(`Unknown ${product} plan: ${planId}`);
@@ -282,17 +334,19 @@ async function getOrCreatePlan(env, product, planId, billing, requestId) {
   // Allow a manual override via env:
   //   OS:       PAYSTACK_PLAN_BUSINESS_MONTHLY="PLN_xxx"
   //   Hosting:  PAYSTACK_PLAN_HOSTING_BASIC_MONTHLY="PLN_xxx"
+  const planKey = plan.id
+    .replace(/^hosting-/, "")
+    .replace(/-/g, "_")
+    .toUpperCase();
   const override = env[
-    `PAYSTACK_PLAN_${isHosting ? "HOSTING_" : ""}${plan.id.toUpperCase()}_${billing.toUpperCase()}`
+    `PAYSTACK_PLAN_${isHosting ? "HOSTING_" : ""}${planKey}_${billing.toUpperCase()}`
   ];
   if (override) {
     await upsertPlanMapping(env, override, planId, product, interval, requestId);
     return override;
   }
 
-  const planName = isHosting
-    ? `My Grafix Hosting ${plan.name} (${CURRENCY} ${billing})`
-    : `Business OS ${plan.name} (${CURRENCY} ${billing})`;
+  const planName = paystackPlanName(product, plan, billing);
 
   // Try to reuse an existing plan with the same name
   const existing = await paystackRequest(env, "GET", `/plan?perPage=100`);
@@ -354,7 +408,7 @@ async function resolvePlanByCode(env, planCode, requestId) {
   // Fallback: fetch the plan from Paystack and parse its name
   try {
     const plan = await paystackRequest(env, "GET", `/plan/${encodeURIComponent(planCode)}`);
-    const product = String(plan?.name || "").includes("Hosting") ? "hosting" : "os";
+    const product = productFromPlanName(plan?.name);
     const planId = planIdFromName(plan?.name, product);
     if (planId) {
       await upsertPlanMapping(
@@ -499,9 +553,7 @@ async function disableProductSubscriptions(env, client, product, requestId) {
       for (const sub of subs) {
         const subProduct = sub?.plan?.plan_code
           ? (await resolvePlanByCode(env, sub.plan.plan_code, requestId))?.product
-          : String(sub?.plan?.name || "").includes("Hosting")
-            ? "hosting"
-            : "os";
+          : productFromPlanName(sub?.plan?.name);
         if (subProduct === product && sub?.status === "active") codes.add(sub.subscription_code);
       }
     } catch (err) {
@@ -564,6 +616,9 @@ export async function handlePaystackCheckout(request, env) {
   const product = payload.product === "hosting" ? "hosting" : "os";
   if (!getPlanById(product, payload.plan)) {
     return jsonResponse({ success: false, error: "Unknown plan." }, 400);
+  }
+  if (product === "hosting" && payload.billing === "yearly") {
+    return jsonResponse({ success: false, error: "Hosting plans are billed monthly." }, 400);
   }
   if (payload.plan === "free") {
     return jsonResponse({ success: false, error: "The Free plan doesn't require a subscription. Upgrade to a paid plan to get started." }, 400);
@@ -674,7 +729,7 @@ export async function handlePaystackVerify(request, env) {
     }
 
     if (!planId && txn.plan?.name) {
-      const detectedProduct = String(txn.plan.name).includes("Hosting") ? "hosting" : "os";
+      const detectedProduct = productFromPlanName(txn.plan.name);
       planId = planIdFromName(txn.plan.name, detectedProduct);
       if (planId) product = detectedProduct;
     }
@@ -766,7 +821,7 @@ export async function handlePaystackStatus(request, env) {
       success: true,
       data: {
         plan: client.plan || "free",
-        plan_name: getPlanById("os", client.plan)?.name || client.plan || "Free",
+        plan_name: PLAN_NAMES[client.plan] || getPlanById("os", client.plan)?.name || client.plan || "Free",
         plan_started_at: client.plan_started_at || null,
         plan_expires_at: client.plan_expires_at || null,
         subscription_active: osActive,
@@ -853,7 +908,11 @@ async function verifyWebhookSignature(env, rawBody, signatureHeader) {
 
 function planIdFromName(name, product = "os") {
   if (!name) return null;
-  const found = getCatalog(product).find((p) => String(name).includes(p.name));
+  // Longest match first so "E-commerce Pro" wins over "E-commerce".
+  const found = getCatalog(product)
+    .slice()
+    .sort((a, b) => b.name.length - a.name.length)
+    .find((p) => String(name).includes(p.name));
   return found ? found.id : null;
 }
 
@@ -886,7 +945,7 @@ export async function handlePaystackWebhook(request, env) {
       let planId = resolved?.planId || null;
       let product = resolved?.product || "os";
       if (!planId) {
-        product = String(data.plan?.name || "").includes("Hosting") ? "hosting" : "os";
+        product = productFromPlanName(data.plan?.name);
         planId = planIdFromName(data.plan?.name, product);
       }
       if (!customerCode || !planId) return ack;
@@ -930,7 +989,7 @@ export async function handlePaystackWebhook(request, env) {
       let planId = resolved?.planId || null;
       let product = resolved?.product || "os";
       if (!planId) {
-        product = String(data.plan?.name || "").includes("Hosting") ? "hosting" : "os";
+        product = productFromPlanName(data.plan?.name);
         planId = planIdFromName(data.plan?.name, product);
       }
       if (!customerCode || !planId) return ack;
@@ -967,8 +1026,8 @@ export async function handlePaystackWebhook(request, env) {
       if (planCode) {
         const resolved = await resolvePlanByCode(env, planCode, requestId);
         product = resolved?.product || product;
-      } else if (String(data.plan?.name || "").includes("Hosting")) {
-        product = "hosting";
+      } else {
+        product = productFromPlanName(data.plan?.name);
       }
 
       // Only deactivate if the disabled subscription is still the current one

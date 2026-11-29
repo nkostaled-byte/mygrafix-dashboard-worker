@@ -12,7 +12,9 @@ ALTER TABLE public.clients
   ADD COLUMN IF NOT EXISTS paystack_email TEXT NULL,
   ADD COLUMN IF NOT EXISTS paystack_pending_reference TEXT NULL,
   ADD COLUMN IF NOT EXISTS paystack_pending_plan TEXT NULL,
-  -- Web hosting product (separate subscription from the OS plan)
+  -- Web hosting product (separate subscription from the OS plan).
+  -- Stored as text so new hosting tiers need no schema change:
+  -- hosting-basic, hosting-pro, hosting-ecommerce, hosting-ecommerce-pro.
   ADD COLUMN IF NOT EXISTS hosting_plan TEXT NULL,
   ADD COLUMN IF NOT EXISTS hosting_started_at TIMESTAMPTZ NULL,
   ADD COLUMN IF NOT EXISTS hosting_expires_at TIMESTAMPTZ NULL,

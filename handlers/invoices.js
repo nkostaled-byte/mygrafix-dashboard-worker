@@ -14,7 +14,7 @@ import { supabaseFetch } from "../lib/supabase.js";
 import { loadClient } from "../services/clientService.js";
 import { findOrCreateCustomer } from "../services/customerService.js";
 import { logEmail } from "../services/submissionService.js";
-import { canAccessPlan, planAccessDenied } from "../lib/planAccess.js";
+import { canAccess, accessDenied } from "../lib/planAccess.js";
 import {
   sendEmail,
   buildInvoiceEmail,
@@ -51,7 +51,9 @@ export async function handleCreateInvoice(request, env) {
   if (!client) return jsonResponse({ success: false, error: "Client not found." }, 404);
 
   // Invoices & PDFs require the Business plan or higher
-  if (!canAccessPlan(client, "business")) return planAccessDenied("business");
+  if (!canAccess(client, { plan: "business", hosting: "hosting-ecommerce" })) {
+    return accessDenied({ plan: "business", hosting: "hosting-ecommerce" });
+  }
 
   // Resolve customer
   let customer;
@@ -173,7 +175,9 @@ export async function handleSendInvoice(request, env, invoiceId) {
   const client = await loadClient(env, clientId, { requestId });
 
   // Invoices & PDFs require the Business plan or higher
-  if (!canAccessPlan(client, "business")) return planAccessDenied("business");
+  if (!canAccess(client, { plan: "business", hosting: "hosting-ecommerce" })) {
+    return accessDenied({ plan: "business", hosting: "hosting-ecommerce" });
+  }
 
   // Generate fresh PDF
   const pdfBytes = await generateInvoicePdf(
@@ -262,7 +266,9 @@ export async function handleDownloadInvoicePdf(request, env, invoiceId) {
   if (!client) return jsonResponse({ success: false, error: "Client not found." }, 404);
 
   // Invoices & PDFs require the Business plan or higher
-  if (!canAccessPlan(client, "business")) return planAccessDenied("business");
+  if (!canAccess(client, { plan: "business", hosting: "hosting-ecommerce" })) {
+    return accessDenied({ plan: "business", hosting: "hosting-ecommerce" });
+  }
 
   const pdfBytes = await generateInvoicePdf(client, invoice, items, customer);
 
