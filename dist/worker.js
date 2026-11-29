@@ -8140,7 +8140,7 @@ var HOSTING_PLANS = [
       "AI image generation for gallery content",
       "Publish images directly to your website"
     ],
-    includedFromPrevious: "Everything in Basic Hosting +"
+    includedFromPrevious: "Everything in Basic Hosting, plus:"
   },
   {
     id: "hosting-ecommerce",
@@ -8162,7 +8162,7 @@ var HOSTING_PLANS = [
       "Order invoices",
       "Automated order confirmation emails"
     ],
-    includedFromPrevious: "Everything in Pro Hosting +"
+    includedFromPrevious: "Everything in Pro Hosting, plus:"
   },
   {
     id: "hosting-ecommerce-pro",
@@ -8185,7 +8185,7 @@ var HOSTING_PLANS = [
       "Customer shipping notifications",
       "Customer order progress updates"
     ],
-    includedFromPrevious: "Everything in E-commerce +"
+    includedFromPrevious: "Everything in E-commerce, plus:"
   }
 ];
 function getCatalog(product) {
